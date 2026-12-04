@@ -12,7 +12,8 @@ export default function VendorStocksView({
   onViewChallan, 
   onOpenBulkDispatch,
   onOpenAddVendor,
-  onNavigateToVendors
+  onNavigateToVendors,
+  refreshTrigger = 0
 }) {
   const [vendors, setVendors] = useState([]);
   const [loading, setLoading] = useState(true);
@@ -21,7 +22,7 @@ export default function VendorStocksView({
 
   useEffect(() => {
     loadStocks();
-  }, []);
+  }, [refreshTrigger]);
 
   async function loadStocks() {
     try {

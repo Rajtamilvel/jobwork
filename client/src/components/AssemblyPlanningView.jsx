@@ -12,7 +12,7 @@ import {
   fetchDailyConsumption, fetchItems
 } from '../api';
 
-export default function AssemblyPlanningView() {
+export default function AssemblyPlanningView({ refreshTrigger = 0 }) {
   const [activeSubTab, setActiveSubTab] = useState('consumption'); // 'consumption', 'planner', 'assemblies'
   const [plannerViewMode, setPlannerViewMode] = useState('dual');   // 'dual', 'plan', 'actual'
   
@@ -99,7 +99,7 @@ export default function AssemblyPlanningView() {
 
   useEffect(() => {
     loadAllData();
-  }, [selectedMonth]);
+  }, [selectedMonth, refreshTrigger]);
 
   async function loadAllData(forceReloadMeta = false) {
     try {

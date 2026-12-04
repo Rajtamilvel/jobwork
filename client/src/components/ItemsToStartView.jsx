@@ -7,7 +7,7 @@ import {
 } from 'lucide-react';
 import { fetchItemsToStart } from '../api';
 
-export default function ItemsToStartView({ onLaunchBatch, onNavigateToRoute }) {
+export default function ItemsToStartView({ onLaunchBatch, onNavigateToRoute, refreshTrigger = 0 }) {
   const [data, setData] = useState(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(null);
@@ -19,7 +19,7 @@ export default function ItemsToStartView({ onLaunchBatch, onNavigateToRoute }) {
 
   useEffect(() => {
     loadData();
-  }, [selectedMonth, targetDate]);
+  }, [selectedMonth, targetDate, refreshTrigger]);
 
   async function loadData() {
     try {

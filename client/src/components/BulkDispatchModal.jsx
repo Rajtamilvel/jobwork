@@ -33,8 +33,8 @@ export default function BulkDispatchModal({ onClose, onSuccess }) {
         fetchBatches()
       ]);
       setVendors(vData);
-      // Filter batches not completed
-      const activeBatches = bData.filter(b => b.status !== 'Completed');
+      // Filter batches not completed and with positive stock
+      const activeBatches = bData.filter(b => b.status !== 'Completed' && (b.quantity_accepted || 0) > 0);
       setBatches(activeBatches);
       if (vData.length > 0) setSelectedVendorId(vData[0].id.toString());
     } catch (err) {

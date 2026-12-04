@@ -311,11 +311,11 @@ def get_dashboard_overview():
     # 1. Combined summary counters in a single query
     cursor.execute("""
     SELECT 
-        COUNT(CASE WHEN status != 'Completed' THEN 1 END) as total_active_batches,
-        COUNT(CASE WHEN status = 'With Vendor' THEN 1 END) as batches_with_vendors,
-        COUNT(CASE WHEN is_inhouse = 1 AND status != 'Completed' THEN 1 END) as batches_inhouse,
-        COUNT(CASE WHEN is_critical = 1 AND status != 'Completed' THEN 1 END) as critical_batches_count,
-        COALESCE(SUM(CASE WHEN status != 'Completed' THEN quantity_accepted END), 0) as total_pieces_in_progress
+        COUNT(CASE WHEN status != 'Completed' AND LOWER(current_process) != 'finished product' AND quantity_accepted > 0 THEN 1 END) as total_active_batches,
+        COUNT(CASE WHEN status = 'With Vendor' AND quantity_accepted > 0 THEN 1 END) as batches_with_vendors,
+        COUNT(CASE WHEN is_inhouse = 1 AND status != 'Completed' AND LOWER(current_process) != 'finished product' AND quantity_accepted > 0 THEN 1 END) as batches_inhouse,
+        COUNT(CASE WHEN is_critical = 1 AND status != 'Completed' AND LOWER(current_process) != 'finished product' AND quantity_accepted > 0 THEN 1 END) as critical_batches_count,
+        COALESCE(SUM(CASE WHEN status != 'Completed' AND LOWER(current_process) != 'finished product' AND quantity_accepted > 0 THEN quantity_accepted END), 0) as total_pieces_in_progress
     FROM batches
     """)
     summary = cursor.fetchone() or {}
@@ -348,7 +348,7 @@ def get_dashboard_overview():
         FROM route_stages 
         GROUP BY route_id
     ) stg_cnt ON stg_cnt.route_id = b.route_id
-    WHERE b.status != 'Completed' AND LOWER(b.current_process) != 'finished product'
+    WHERE b.status != 'Completed' AND LOWER(b.current_process) != 'finished product' AND b.quantity_accepted > 0
     ORDER BY b.is_critical DESC, b.expected_delivery_date ASC
     """)
     
@@ -400,7 +400,7 @@ def get_dashboard_overview():
         COUNT(b.id) as active_batches,
         COALESCE(SUM(b.quantity_accepted), 0) as total_quantity
     FROM vendors v
-    LEFT JOIN batches b ON v.id = b.current_vendor_id AND b.status != 'Completed'
+    LEFT JOIN batches b ON v.id = b.current_vendor_id AND b.status != 'Completed' AND b.quantity_accepted > 0
     GROUP BY v.id
     ORDER BY active_batches DESC
     """)
@@ -443,7 +443,7 @@ def list_recent_finished_goods(limit: int = 50):
     FROM batches b
     JOIN items i ON b.item_code = i.item_code
     JOIN process_routes r ON b.route_id = r.id
-    WHERE b.status = 'Completed' OR LOWER(b.current_process) = 'finished product'
+    WHERE (b.status = 'Completed' OR LOWER(b.current_process) = 'finished product') AND b.quantity_accepted > 0
     ORDER BY COALESCE(b.actual_delivery_date, b.expected_delivery_date, b.date_started) DESC, b.id DESC
     LIMIT %s
     """, (limit,))
@@ -484,7 +484,7 @@ def list_batches(
     JOIN items i ON b.item_code = i.item_code
     JOIN process_routes r ON b.route_id = r.id
     LEFT JOIN vendors v ON b.current_vendor_id = v.id
-    WHERE 1=1
+    WHERE b.quantity_accepted > 0
     """
     params = []
     if item_code:
@@ -1557,7 +1557,7 @@ def list_items():
     FROM items i
     LEFT JOIN raw_materials rm ON i.material_code = rm.code
     LEFT JOIN process_routes r ON i.item_code = r.item_code
-    LEFT JOIN batches b ON i.item_code = b.item_code AND b.status != 'Completed'
+    LEFT JOIN batches b ON i.item_code = b.item_code AND b.status != 'Completed' AND b.quantity_accepted > 0
     GROUP BY i.id, rm.name, rm.unit
     ORDER BY i.item_code ASC
     """)
@@ -1701,7 +1701,7 @@ def delete_item(item_code: str):
     # Check for active production batches
     cursor.execute("""
     SELECT COUNT(*) as count FROM batches 
-    WHERE item_code = %s AND status != 'Completed'
+    WHERE item_code = %s AND status != 'Completed' AND quantity_accepted > 0
     """, (item_code,))
     active_batches_count = cursor.fetchone()["count"]
     
@@ -1886,7 +1886,7 @@ def update_item(item_code: str, payload: ItemUpdate):
                 is_inhouse = %s,
                 current_process = %s,
                 status = CASE WHEN status != 'Completed' THEN %s ELSE status END
-            WHERE item_code = %s AND current_stage_sequence = %s AND status != 'Completed'
+            WHERE item_code = %s AND current_stage_sequence = %s AND status != 'Completed' AND quantity_accepted > 0
             """, (v_id, inhouse_val, stage.process_name, new_status, item_code, idx))
 
     conn.commit()
@@ -2016,7 +2016,7 @@ def list_vendors():
         COALESCE(v.vendor_type, 'Local') as vendor_type,
         COUNT(b.id) as active_jobs_count
     FROM vendors v
-    LEFT JOIN batches b ON v.id = b.current_vendor_id AND b.status = 'With Vendor'
+    LEFT JOIN batches b ON v.id = b.current_vendor_id AND b.status = 'With Vendor' AND b.quantity_accepted > 0
     GROUP BY v.id
     ORDER BY v.name ASC
     """)
@@ -2114,7 +2114,7 @@ def delete_vendor(vendor_id: int):
     # Check if vendor has active batches
     cursor.execute("""
     SELECT COUNT(*) as count FROM batches 
-    WHERE current_vendor_id = %s AND status = 'With Vendor'
+    WHERE current_vendor_id = %s AND status = 'With Vendor' AND quantity_accepted > 0
     """, (vendor_id,))
     count_row = cursor.fetchone()
     active_count = (count_row.get("count") if isinstance(count_row, dict) else count_row[0]) if count_row else 0
@@ -2632,7 +2632,7 @@ def create_stock_amendment(payload: StockAmendmentCreate):
                 b_id = b["id"]
                 b_qty = b["quantity_accepted"]
                 if b_qty <= remaining_to_deduct:
-                    cursor.execute("UPDATE batches SET quantity_accepted = 0 WHERE id = %s", (b_id,))
+                    cursor.execute("UPDATE batches SET quantity_accepted = 0, status = 'Completed', is_critical = 0 WHERE id = %s", (b_id,))
                     remaining_to_deduct -= b_qty
                 else:
                     cursor.execute("UPDATE batches SET quantity_accepted = quantity_accepted - %s WHERE id = %s", (remaining_to_deduct, b_id))
@@ -2698,6 +2698,7 @@ def create_stock_amendment(payload: StockAmendmentCreate):
             WHERE item_code = %s AND current_stage_sequence = %s 
               AND current_vendor_id = %s
               AND status != 'Completed' AND current_process != 'Finished Product'
+              AND quantity_accepted > 0
             ORDER BY id DESC
             """, (payload.item_code, payload.stage_sequence, target_vendor_id))
         else:
@@ -2707,6 +2708,7 @@ def create_stock_amendment(payload: StockAmendmentCreate):
             WHERE item_code = %s AND current_stage_sequence = %s 
               AND (is_inhouse = 1 OR current_vendor_id IS NULL)
               AND status != 'Completed' AND current_process != 'Finished Product'
+              AND quantity_accepted > 0
             ORDER BY id DESC
             """, (payload.item_code, payload.stage_sequence))
         vendor_wip_batches = cursor.fetchall()
@@ -2750,7 +2752,7 @@ def create_stock_amendment(payload: StockAmendmentCreate):
                 b_id = b["id"]
                 b_qty = b["quantity_accepted"]
                 if b_qty <= remaining:
-                    cursor.execute("UPDATE batches SET quantity_accepted = 0 WHERE id = %s", (b_id,))
+                    cursor.execute("UPDATE batches SET quantity_accepted = 0, status = 'Completed', is_critical = 0 WHERE id = %s", (b_id,))
                     remaining -= b_qty
                 else:
                     cursor.execute("UPDATE batches SET quantity_accepted = quantity_accepted - %s WHERE id = %s", (remaining, b_id))
@@ -2879,7 +2881,7 @@ def get_daily_tasks():
     FROM batches b
     JOIN items i ON b.item_code = i.item_code
     LEFT JOIN vendors v ON b.current_vendor_id = v.id
-    WHERE b.status = 'With Vendor'
+    WHERE b.status = 'With Vendor' AND b.quantity_accepted > 0
     ORDER BY b.expected_delivery_date ASC
     """)
     
@@ -2931,7 +2933,7 @@ def get_daily_tasks():
     JOIN process_routes r ON b.route_id = r.id
     LEFT JOIN route_stages rs_next ON r.id = rs_next.route_id AND rs_next.sequence_no = (b.current_stage_sequence + 1)
     LEFT JOIN vendors v_next ON rs_next.vendor_id = v_next.id
-    WHERE b.is_inhouse = 1 AND b.status != 'Completed'
+    WHERE b.is_inhouse = 1 AND b.status != 'Completed' AND b.quantity_accepted > 0
     """)
     inhouse_tasks = [dict(r) for r in cursor.fetchall()]
 
@@ -3007,7 +3009,7 @@ def get_logistics_plan(target_date: Optional[str] = None):
     JOIN process_routes r ON b.route_id = r.id
     LEFT JOIN route_stages rs_next ON r.id = rs_next.route_id AND rs_next.sequence_no = (b.current_stage_sequence + 1)
     LEFT JOIN vendors v_next ON rs_next.vendor_id = v_next.id
-    WHERE b.is_inhouse = 1 AND b.status != 'Completed'
+    WHERE b.is_inhouse = 1 AND b.status != 'Completed' AND b.quantity_accepted > 0
     ORDER BY b.is_critical DESC, v_next.name ASC, b.id ASC
     """)
     outward_rows = [dict(r) for r in cursor.fetchall()]
@@ -3048,7 +3050,7 @@ def get_logistics_plan(target_date: Optional[str] = None):
     FROM batches b
     JOIN items i ON b.item_code = i.item_code
     JOIN vendors v ON b.current_vendor_id = v.id
-    WHERE b.status = 'With Vendor'
+    WHERE b.status = 'With Vendor' AND b.quantity_accepted > 0
     ORDER BY b.expected_delivery_date ASC, b.is_critical DESC
     """)
     inward_rows = [dict(r) for r in cursor.fetchall()]
@@ -4004,7 +4006,7 @@ def get_items_to_start(month: Optional[str] = None, target_date: Optional[str] =
                    b.date_sent_to_vendor, b.expected_delivery_date, b.status
             FROM batches b
             LEFT JOIN vendors v ON b.current_vendor_id = v.id
-            WHERE b.item_code = %s AND b.status != 'Completed' AND b.current_process != 'Finished Product'
+            WHERE b.item_code = %s AND b.status != 'Completed' AND b.current_process != 'Finished Product' AND b.quantity_accepted > 0
             ORDER BY b.current_stage_sequence ASC
         """, (icode,))
         wip_batches = [dict(b) for b in cursor.fetchall()]

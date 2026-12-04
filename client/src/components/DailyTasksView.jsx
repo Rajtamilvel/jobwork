@@ -7,7 +7,7 @@ import {
 } from 'lucide-react';
 import { fetchDailyTasks, fetchLogisticsPlan } from '../api';
 
-export default function DailyTasksView({ onOpenFollowup, onAdvanceStage, onOpenBulkDispatch }) {
+export default function DailyTasksView({ onOpenFollowup, onAdvanceStage, onOpenBulkDispatch, refreshTrigger = 0 }) {
   const [tasks, setTasks] = useState(null);
   const [logisticsPlan, setLogisticsPlan] = useState(null);
   const [loading, setLoading] = useState(true);
@@ -26,7 +26,7 @@ export default function DailyTasksView({ onOpenFollowup, onAdvanceStage, onOpenB
 
   useEffect(() => {
     loadAll();
-  }, [planDate]);
+  }, [planDate, refreshTrigger]);
 
   async function loadAll() {
     try {

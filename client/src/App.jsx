@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import Header from './components/Header';
 import Dashboard from './components/Dashboard';
 import DailyTasksView from './components/DailyTasksView';
@@ -53,6 +53,8 @@ export default function App() {
   const [showAddVendorModal, setShowAddVendorModal] = useState(false);
   const [showStockAmendmentModal, setShowStockAmendmentModal] = useState(false);
   const [selectedItemCodeForStock, setSelectedItemCodeForStock] = useState('all');
+  const [refreshTick, setRefreshTick] = useState(0);
+  const hasLoadedOnceRef = useRef(false);
 
   function handleNavigateToItemStocks(itemCode) {
     if (itemCode) {
@@ -81,6 +83,11 @@ export default function App() {
       setError(null);
       const res = await fetchDashboard();
       setData(res);
+      if (hasLoadedOnceRef.current) {
+        setRefreshTick(t => t + 1);
+      } else {
+        hasLoadedOnceRef.current = true;
+      }
     } catch (err) {
       console.error(err);
       setError(err.message || 'Failed to connect to backend server');
@@ -198,6 +205,7 @@ export default function App() {
                 onOpenFollowup={(batch) => setSelectedBatchForFollowup(batch)}
                 onAdvanceStage={(batch) => setSelectedBatchForAdvance(batch)}
                 onOpenBulkDispatch={() => setShowBulkDispatchModal(true)}
+                refreshTrigger={refreshTick}
               />
             )}
 
@@ -210,6 +218,8 @@ export default function App() {
                 onOpenFollowup={(batch) => setSelectedBatchForFollowup(batch)}
                 onViewChallan={(challanNo) => setSelectedChallanNo(challanNo)}
                 onOpenNewBatch={(item) => setShowNewBatchModal(true)}
+                refreshTrigger={refreshTick}
+                onDataChanged={loadData}
               />
             )}
 
@@ -221,12 +231,13 @@ export default function App() {
                   setShowNewBatchModal(true);
                 }}
                 onNavigateToRoute={() => setActiveTab('items-routes')}
+                refreshTrigger={refreshTick}
               />
             )}
 
             {/* 3.5 Finished Item Assembly Consumption & Production Planning */}
             {activeTab === 'assembly-plan' && (
-              <AssemblyPlanningView />
+              <AssemblyPlanningView refreshTrigger={refreshTick} />
             )}
 
             {/* 4. Vendor Stocks View (High-visibility item code and name holdings) */}
@@ -238,6 +249,7 @@ export default function App() {
                 onOpenBulkDispatch={() => setShowBulkDispatchModal(true)}
                 onOpenAddVendor={() => setShowAddVendorModal(true)}
                 onNavigateToVendors={() => setActiveTab('vendors')}
+                refreshTrigger={refreshTick}
               />
             )}
 
@@ -254,6 +266,8 @@ export default function App() {
                 onOpenAddModal={() => setShowAddManualItemModal(true)}
                 onLaunchBatch={(item) => setShowNewBatchModal(true)}
                 onViewItemStocks={handleNavigateToItemStocks}
+                refreshTrigger={refreshTick}
+                onDataChanged={loadData}
               />
             )}
 
@@ -263,6 +277,7 @@ export default function App() {
                 onSelectChallan={(challanNo) => setSelectedChallanNo(challanNo)}
                 onViewRoute={(batch) => setSelectedBatchForRoute(batch)}
                 onRework={(batch) => setSelectedBatchForRework(batch)}
+                refreshTrigger={refreshTick}
               />
             )}
           </>

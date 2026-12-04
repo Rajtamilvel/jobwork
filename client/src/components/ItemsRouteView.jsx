@@ -8,7 +8,7 @@ import { fetchItems, fetchItemRoutes, fetchAllItemRoutes, deleteItem } from '../
 import EditItemModal from './EditItemModal';
 import StockAmendmentModal from './StockAmendmentModal';
 
-export default function ItemsRouteView({ onOpenAddModal, onLaunchBatch, onViewItemStocks }) {
+export default function ItemsRouteView({ onOpenAddModal, onLaunchBatch, onViewItemStocks, refreshTrigger = 0, onDataChanged }) {
   const [items, setItems] = useState([]);
   const [itemRoutes, setItemRoutes] = useState({});
   const [loading, setLoading] = useState(true);
@@ -24,7 +24,7 @@ export default function ItemsRouteView({ onOpenAddModal, onLaunchBatch, onViewIt
 
   useEffect(() => {
     loadItems();
-  }, []);
+  }, [refreshTrigger]);
 
   async function loadItems() {
     try {
@@ -732,6 +732,7 @@ export default function ItemsRouteView({ onOpenAddModal, onLaunchBatch, onViewIt
           onSuccess={() => {
             setActionSuccess(`Item "${editingItem.item_code}" was updated successfully.`);
             loadItems();
+            onDataChanged && onDataChanged();
           }}
         />
       )}
@@ -747,6 +748,7 @@ export default function ItemsRouteView({ onOpenAddModal, onLaunchBatch, onViewIt
           onSuccess={() => {
             setActionSuccess('Stock amendment applied successfully.');
             loadItems();
+            onDataChanged && onDataChanged();
           }}
         />
       )}

@@ -16,13 +16,15 @@ export default function ItemStockStagesView({
   onAdvanceStage, 
   onOpenFollowup, 
   onViewChallan, 
-  onOpenNewBatch 
+  onOpenNewBatch,
+  refreshTrigger = 0,
+  onDataChanged
 }) {
   const [data, setData] = useState(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(null);
   const [searchTerm, setSearchTerm] = useState('');
-  const [filterMode, setFilterMode] = useState('all'); // 'all', 'with-vendor', 'finished-only', 'overdue'
+  const [filterMode, setFilterMode] = useState('in-stock'); // 'in-stock', 'with-vendor', 'finished-only', 'overdue', 'all'
   const [expandedItems, setExpandedItems] = useState({}); // { [itemCode]: boolean }
   const [internalSelectedItemCode, setInternalSelectedItemCode] = useState('all');
   const [editingItem, setEditingItem] = useState(null);
@@ -40,17 +42,21 @@ export default function ItemStockStagesView({
 
   useEffect(() => {
     loadStockData();
-  }, []);
+  }, [refreshTrigger]);
 
-  // When a specific item is selected from parent, expand it automatically
+  // When a specific item is selected from parent, expand it automatically and ensure it is visible even if 0 stock
   useEffect(() => {
     if (currentItemCode && currentItemCode !== 'all') {
       setExpandedItems(prev => ({
         ...prev,
         [currentItemCode]: true
       }));
+      const target = (data?.items || []).find(i => i.item_code === currentItemCode);
+      if (target && parseItemStockHoldings(target).totalStock <= 0 && filterMode === 'in-stock') {
+        setFilterMode('all');
+      }
     }
-  }, [currentItemCode]);
+  }, [currentItemCode, data]);
 
   async function loadStockData() {
     try {
@@ -178,7 +184,7 @@ export default function ItemStockStagesView({
 
   // Filter items based on search and selected filterMode
   const filteredItems = items.filter(item => {
-    const { vendorGroups, totalVendorWip, totalFinished } = parseItemStockHoldings(item);
+    const { vendorGroups, totalVendorWip, totalFinished, totalStock } = parseItemStockHoldings(item);
 
     const term = searchTerm.toLowerCase();
     const matchesSearch = 
@@ -191,6 +197,7 @@ export default function ItemStockStagesView({
 
     if (!matchesSearch) return false;
 
+    if (filterMode === 'in-stock') return totalStock > 0;
     if (filterMode === 'with-vendor') return totalVendorWip > 0;
     if (filterMode === 'finished-only') return totalFinished > 0;
     if (filterMode === 'overdue') return item.overdue_batches_count > 0;
@@ -198,7 +205,9 @@ export default function ItemStockStagesView({
     return true;
   });
 
+  const inStockItemsCount = items.filter(i => parseItemStockHoldings(i).totalStock > 0).length;
   const totalVendorHoldingsCount = items.filter(i => parseItemStockHoldings(i).totalVendorWip > 0).length;
+  const inStoreItemsCount = items.filter(i => parseItemStockHoldings(i).totalFinished > 0).length;
 
   return (
     <div className="space-y-3.5 animate-in fade-in duration-200">
@@ -338,14 +347,14 @@ export default function ItemStockStagesView({
 
           <div className="flex items-center gap-1.5 flex-wrap w-full sm:w-auto justify-end">
             <button
-              onClick={() => setFilterMode('all')}
+              onClick={() => setFilterMode('in-stock')}
               className={`btn-machined px-3 py-1.5 rounded-xl text-xs font-semibold transition-all cursor-pointer ${
-                filterMode === 'all'
+                filterMode === 'in-stock'
                   ? 'bg-cyan-500/20 text-cyan-300 border border-cyan-500/50 shadow-sm shadow-cyan-500/10'
                   : 'bg-black/20 text-slate-400 hover:text-white border border-white/[0.06]'
               }`}
             >
-              All Items ({items.length})
+              In Stock ({inStockItemsCount})
             </button>
 
             <button
@@ -368,7 +377,7 @@ export default function ItemStockStagesView({
                   : 'bg-black/20 text-slate-400 hover:text-emerald-300 border border-white/[0.06]'
               }`}
             >
-              In Store
+              In Store ({inStoreItemsCount})
             </button>
 
             <button
@@ -381,6 +390,17 @@ export default function ItemStockStagesView({
             >
               <AlertTriangle className="w-3 h-3 text-rose-400" />
               <span>Overdue ({summary.total_overdue_batches})</span>
+            </button>
+
+            <button
+              onClick={() => setFilterMode('all')}
+              className={`btn-machined px-3 py-1.5 rounded-xl text-xs font-semibold transition-all cursor-pointer ${
+                filterMode === 'all'
+                  ? 'bg-slate-700/60 text-white border border-slate-500/60 shadow-sm'
+                  : 'bg-black/20 text-slate-400 hover:text-white border border-white/[0.06]'
+              }`}
+            >
+              All Catalog ({items.length})
             </button>
 
             <div className="h-4 w-px bg-white/[0.08] mx-1 hidden sm:block" />
@@ -414,16 +434,31 @@ export default function ItemStockStagesView({
         ) : filteredItems.length === 0 ? (
           <div className="py-12 text-center bg-slate-900/40 rounded-xl border border-slate-800 p-6 space-y-2">
             <Package className="w-8 h-8 text-slate-600 mx-auto" />
-            <h3 className="text-sm font-bold text-white">No items found</h3>
+            <h3 className="text-sm font-bold text-white">
+              {filterMode === 'in-stock' && !searchTerm ? 'No items currently in stock' : 'No items found'}
+            </h3>
             <p className="text-xs text-slate-400 max-w-sm mx-auto">
-              No manufactured items match your search or selected filter. Try resetting your search or filter.
+              {filterMode === 'in-stock' && !searchTerm
+                ? 'All cataloged items currently have 0 stock across store and vendors.'
+                : 'No manufactured items match your search or selected filter. Try resetting your search or filter.'}
             </p>
-            <button
-              onClick={() => { setSearchTerm(''); setFilterMode('all'); }}
-              className="px-3 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-xs text-white font-medium cursor-pointer"
-            >
-              Reset Filters
-            </button>
+            <div className="flex items-center justify-center gap-2 pt-1">
+              {filterMode === 'in-stock' && !searchTerm && items.length > 0 ? (
+                <button
+                  onClick={() => setFilterMode('all')}
+                  className="px-3 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-xs text-white font-medium cursor-pointer"
+                >
+                  Show All Catalog ({items.length})
+                </button>
+              ) : (
+                <button
+                  onClick={() => { setSearchTerm(''); setFilterMode('in-stock'); }}
+                  className="px-3 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-xs text-white font-medium cursor-pointer"
+                >
+                  Reset Filters
+                </button>
+              )}
+            </div>
           </div>
         ) : (
           filteredItems.map(item => {
@@ -834,6 +869,7 @@ export default function ItemStockStagesView({
           onSuccess={() => {
             setEditingItem(null);
             loadStockData();
+            onDataChanged && onDataChanged();
           }}
         />
       )}
@@ -849,6 +885,7 @@ export default function ItemStockStagesView({
             setShowStockAmendmentModal(false);
             setAmendingItemTarget(null);
             loadStockData();
+            onDataChanged && onDataChanged();
           }}
         />
       )}

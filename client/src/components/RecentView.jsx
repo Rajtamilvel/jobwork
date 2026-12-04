@@ -6,7 +6,7 @@ import {
 } from 'lucide-react';
 import { fetchChallans, fetchRecentFinishedGoods } from '../api';
 
-export default function RecentView({ onSelectChallan, onViewRoute, onRework }) {
+export default function RecentView({ onSelectChallan, onViewRoute, onRework, refreshTrigger = 0 }) {
   const [activeSubTab, setActiveSubTab] = useState('finished_goods'); // 'finished_goods' | 'challans'
   
   // Finished Goods state
@@ -23,7 +23,7 @@ export default function RecentView({ onSelectChallan, onViewRoute, onRework }) {
   useEffect(() => {
     loadFinishedGoods();
     loadChallans();
-  }, []);
+  }, [refreshTrigger]);
 
   async function loadFinishedGoods() {
     try {

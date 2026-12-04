@@ -24,9 +24,9 @@ export default function Dashboard({
   const batches = data?.batches || [];
   const metrics = data?.metrics || {};
 
-  // Exclude completed finished goods from active shopfloor dashboard
+  // Exclude completed finished goods and zero-quantity amended-out batches from active shopfloor dashboard
   const activeBatches = batches.filter(
-    b => b.status !== 'Completed' && b.current_process?.trim().toLowerCase() !== 'finished product'
+    b => b.status !== 'Completed' && b.current_process?.trim().toLowerCase() !== 'finished product' && (b.quantity_accepted || 0) > 0
   );
 
   // Filter batches based on search and selected filter pill
